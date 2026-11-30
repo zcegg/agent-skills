@@ -3,6 +3,8 @@ function mountGuideCanvas(panel) {
  const art = viewport.querySelector('.board__diagram');
  const bar = panel.querySelector('.map-tools');
  const output = bar.querySelector('output');
+ const events = new AbortController();
+ const listen = {signal: events.signal};
  let scale = 1, x = 0, y = 0;
  let drag = null, suppressClick = false, autoFit = true;
  function paint() {
@@ -12,7 +14,7 @@ function mountGuideCanvas(panel) {
    bar.querySelector('[data-zoom="in"]').disabled = scale >= 4;
  }
  function fit() {
-   if (!panel.open || !viewport.clientWidth) return;
+   if (!viewport.clientWidth || !viewport.clientHeight || !art.offsetWidth || !art.offsetHeight) return;
    scale = Math.min(1,(viewport.clientWidth-32)/art.offsetWidth,(viewport.clientHeight-32)/art.offsetHeight);
    x = (viewport.clientWidth-art.offsetWidth*scale)/2;
    y = (viewport.clientHeight-art.offsetHeight*scale)/2;
@@ -32,19 +34,19 @@ function mountGuideCanvas(panel) {
    if (!button) return;
    if (button.dataset.zoom === 'fit') fit();
    else zoom(button.dataset.zoom === 'in' ? 1.25 : 0.8, viewport.clientWidth/2, viewport.clientHeight/2);
- });
+ },listen);
  viewport.addEventListener('wheel', event => {
    if (!event.ctrlKey && !event.metaKey) return;
    event.preventDefault();
    const rect = viewport.getBoundingClientRect();
    zoom(Math.exp(-Math.max(-150,Math.min(150,event.deltaY))*0.005),event.clientX-rect.left,event.clientY-rect.top);
- }, {passive:false});
+ }, {...listen,passive:false});
  viewport.addEventListener('pointerdown', event => {
    if (event.button !== 0 || !event.isPrimary) return;
    suppressClick = false;
    drag = {id:event.pointerId, startX:event.clientX, startY:event.clientY, x, y, moved:false};
    event.target.setPointerCapture(event.pointerId);
- });
+ },listen);
  viewport.addEventListener('pointermove', event => {
    if (!drag || event.pointerId !== drag.id) return;
    const dx = event.clientX-drag.startX, dy = event.clientY-drag.startY;
@@ -54,26 +56,26 @@ function mountGuideCanvas(panel) {
    viewport.classList.add('map-view--dragging');
    x = drag.x+dx; y = drag.y+dy;
    paint();
- });
+ },listen);
  function finish(event) {
    if (!drag || event.pointerId !== drag.id) return;
    suppressClick = drag.moved;
    drag = null;
    viewport.classList.remove('map-view--dragging');
  }
- for (const event of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(event, finish);
+ for (const event of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(event, finish,listen);
  viewport.addEventListener('click', event => {
    if (!suppressClick || !event.detail) return;
    event.stopImmediatePropagation();
    event.preventDefault();
    suppressClick = false;
- },true);
+ },{...listen,capture:true});
  viewport.addEventListener('keydown',event=>{
    const move = {ArrowLeft:[45,0],ArrowRight:[-45,0],ArrowUp:[0,45],ArrowDown:[0,-45]}[event.key];
    if (!move) return;
    event.preventDefault();
    autoFit = false; x += move[0]; y += move[1]; paint();
- });
+ },listen);
  function reveal(node) {
    const v = viewport.getBoundingClientRect(), b = node.getBoundingClientRect();
    if (b.left<v.left || b.right>v.right || b.top<v.top || b.bottom>v.bottom) {
@@ -84,14 +86,17 @@ function mountGuideCanvas(panel) {
  }
  viewport.addEventListener('focusin', event => {
    if (event.target.matches('.board__route')) reveal(event.target);
- });
- panel.addEventListener('toggle',()=>{if (autoFit) fit()});
+ },listen);
+ panel.addEventListener('toggle',()=>{if (autoFit) fit()},listen);
  const observer = new ResizeObserver(()=>{if (autoFit) fit()});
  observer.observe(viewport);
  return {
-   disconnect:()=>observer.disconnect(),
+   disconnect() {
+     observer.disconnect();
+     events.abort();
+   },
    locate(node) {
-     panel.open = true;
+     if (panel.tagName === 'DETAILS') panel.open = true;
      if (autoFit) fit();
      reveal(node);
      node.focus({preventScroll:true});

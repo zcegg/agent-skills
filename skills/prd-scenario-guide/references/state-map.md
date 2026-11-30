@@ -1,17 +1,15 @@
-# 状态图与决策表的接入约定
+# shadcn/ui 与状态图
 
-在场景详情内先渲染分镜、条件按钮、状态图和决策表，再内联 guide.css 与 state-map.js。图的节点、连线和表行用同一份业务分支数据生成。分支 key 在同一个场景内唯一，可用文本或数字字符串。
+## 搭建离线页面
 
-- 用初始收起的 `details[data-state-map]` 承载图。图内的 `.map-tools` 放 `button[data-zoom="out"]`、`output`、`button[data-zoom="in"]` 和 `button[data-zoom="fit"]`。为按钮提供「缩小状态图」「放大状态图」「适应窗口」等可访问名称。
-- 画布使用 `.map-view[tabindex="0"]`，内部放可整体平移缩放的 `.board__diagram`。将连线 SVG 与所有节点放进 diagram；它的宽高需包住所有节点。可参考 CSS 的并列结果布局，按真实拓扑调整位置和尺寸。条件分叉、连续步骤、回路各用其对应关系绘制。
-- 各分支的图节点用 `button.board__route[data-branch]`；分镜前的条件按钮也用 `data-branch`。每条需随选中态变色的 SVG path 使用 `data-wire`，置于 `.board__edges` 中。决策表每行的条件用 `button[data-route]`。三种属性值指向同一个 key。
-- 调用控制器时传入单个场景的 DOM 容器和业务回调。回调根据 key 更新三帧画面、用户的操作结果和待确认项。控制器负责选中状态、图表定位及画布操作。用户选择后保持焦点；通过表行定位时焦点转到图节点。切换场景时先释放旧控制器，再替换旧 DOM 并挂载新场景。
+用 shadcn/ui 的 New York v4 组件源码：条件选项用受控的单选 ToggleGroup，四个展开区用 Collapsible，画布工具栏用 Button 和 Tooltip。使用已有组件源码或在构建目录引入对应 registry 组件；将 React、React DOM、Radix 依赖、组件 CSS 和图标随页面打包，并保留所用依赖的许可。读者双击文件即可使用。生成的控件样式放在内联 guide.css 之前。
 
-~~~js
-const map = mountGuideBranches(sceneElement, key => renderPageOutcome(key));
-map.select(initialBranchKey);
-// 替换这组场景元素前
-map.disconnect();
-~~~
+保留 body.guide、main.guide__page、header.guide__header、nav.guide__nav。详情根元素使用可隐藏的 #scene。条件组使用 .scene-options 和组件的 data-slot、data-state 属性；折叠区的触发器和内容分别用 .fold-trigger、.fold-content。工具栏用 .map-tools，工具及图标提供可访问名称。根据实际条件数设置 --choices，图内根据行数设置 --row-height、--diagram-height。避免复用示例的业务名称、字段和跳转地址。
 
-离线验证时使用真实鼠标从节点起拖并释放，再用短按切换分支。放大后把目标移出画面，然后在表里点该条件，验证图中目标回到可见区域并获得焦点。随后用键盘选择另一个节点，展开决策表，验证同一分支的行已选中。
+## 一次选择驱动整个场景
+
+- 每个场景维护一个有效的 branchKey。点 ToggleGroupItem、图节点、决策表条件或可选对照的某一侧，都选择同一份分支数据。忽略 ToggleGroup 重复点选产生的空值。用该数据渲染三帧、当前说明、高亮行和路径。切场景时重新确定有效的初始分支。
+- 图、决策表和开工区用独立的 Collapsible 展开状态。点表行时先记录目标 key，同步选中分支并展开图。等展开内容挂载、可测量后，调用画布的 locate(node)，再清除待定位目标。普通切换条件时保留原来的焦点。
+- 节点使用 button.board__route[data-branch] 和 aria-pressed；路径使用 .board__edges 内的 [data-wire] 和 .is-selected；决策表条件使用 button[data-route]，选中行用 aria-current。属性值对应同一分支键。svg 连线和所有节点一起置于 .board__diagram，外层是可聚焦的 .map-view。用真实拓扑绘制分叉和回路。
+- 内联 assets/state-map.js。React 版使用 mountGuideCanvas(panel)，在包含 .map-tools 和 .map-view 的 DOM 已挂载后创建实例；组件卸载时调用 disconnect()。工具栏放 data-zoom="out"、output、data-zoom="in"、data-zoom="fit"；画布控制器已绑定这些按钮，每个按钮只绑定一次缩放行为。折叠内容按需卸载时重新挂载实例，或使用 forceMount 并按 data-state 隐藏。旧的 mountGuideBranches 仅供既有原生 details 页面使用。
+- 短按节点可选择，拖拽后松手只平移，键盘能选节点并操作工具栏。表行定位时应能从已平移、已缩放或折叠状态恢复。验证应断开网络，用浏览器实际操作。
